@@ -10,24 +10,24 @@ run `python create_hf_dataset.py`
 this processing will take some time.
 the stls are being rendered in PIL image format, which is then serialized into Arrow dataset. There is also additional pre-processing to match the image padding being done by qwen in process_vision_info, with the fetch_image function
 
-### -> aunch training with vLLM generator worker
+### -> Launch training with vLLM generator worker
 in `rl_train.py`
 
 set `HF_DATASET` for the path to the generated HF dataset
 
-launch training on multiple gpus : 
+Training can be launched on multiple GPU, based on the specified config : 
 `CUDA_VISIBLE_DEVICES=1,2,3 accelerate launch rl_train.py --config config.yaml`
 
-the training arguments to modify the defaults can be passed via the command line : 
+Training arguments to modify the defaults and the config can be passed via the command line : 
 
 `CUDA_VISIBLE_DEVICES=1,2,3 accelerate launch rl_train.py --config config.yaml --importance_sampling_level sequence --output_dir test --run_name test --use_vllm false  --temperature 1 --learning_rate 3e-5 --save_steps 50 --failure_reward 0.0 --top_k 50 --max_completion_length 700 --num_generations 16 --top_samples 4 --max_prompt_length 200 --per_device_train_batch_size 4 --generation_batch_size 192"`
 
-additional explanations on GRPO arguments are here 
+Additional explanations on GRPO config arguments are here 
 https://huggingface.co/docs/trl/grpo_trainer#trl.GRPOConfig 
 
 I recommend setting `generation_batch_size` to the maximum number of samples you'll have per batch, as vLLM uses kv caches to reduce memory and can handle many prompts in parallel. That is set `generation_batch_size` to **per_device_train_batch_size * num_generations * num_gpus** (4 * 16 * 3 = 192 in this example)
 
-some additional arguments to consider : 
+Some additional arguments to consider : 
 - print_sample_steps : how often to print ou top generated samples, set -1 for never
 - report_to : which logger to use, defaults to comet_ml, can use wandb instead. To use either, corresponding env variables must be set, for example 
 
@@ -39,4 +39,5 @@ To accelerate generation of training samples, use an external vLLM generator ser
 where max_model_len is the prompt length + max_completion_length 
 2. launch training without --use_vllm false (removing is equivalent to  --use_vllm true) 
 
-note : during training, to fit a bigger batch size if OOM arises, it is possible to try setting `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`
+
+__Note : during training, to fit a bigger batch size if OOM arises, it is possible to try setting `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`__
