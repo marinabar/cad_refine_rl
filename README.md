@@ -4,10 +4,12 @@
 ### -> Create mesh dataset by pre-rendering the stls and serializing the images
 in `create_hf_dataset.py` 
 
-change STLS_ROOT - the folder containing STLs in folders, SPLIT path to txt file that contains the folder names of the validation split to run RL on
-then dataset is created in the format of STLImageToCode dataset, with the 7 angles isotopic rendering. To change the original dataset format simply add a format to multiview_dataset.py
+change `STLS_ROOT` - main folder containing STLs in subfolders, `SPLIT` - path to the txt file that contains the folder names of the validation split to run training on
+
+The dataset is created in the format of STLImageToCode dataset, with the 7 angles isotopic rendering. To change the original dataset format simply add a format to multiview_dataset.py
 run `python create_hf_dataset.py`
-this processing will take some time.
+
+This will take a bit of time.
 the stls are being rendered in PIL image format, which is then serialized into Arrow dataset. There is also additional pre-processing to match the image padding being done by qwen in process_vision_info, with the fetch_image function
 
 ### -> Launch training with vLLM generator worker
