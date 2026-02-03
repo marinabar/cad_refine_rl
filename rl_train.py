@@ -1,5 +1,7 @@
 import os
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
+os.environ['FONTCONFIG_PATH'] = '/etc/fonts'
+os.environ['FONTCONFIG_FILE'] = '/etc/fonts/fonts.conf'
 import torch
 import torch.optim as optim
 from dataclasses import dataclass
@@ -14,10 +16,8 @@ from rewards import get_reward_function
 from grpo_trainer import TopSampleGRPOTrainer
 from metrics_async import init_pool, close_pool
 
-SEED = 96
+SEED = 16
 MODEL_ID = "Qwen/Qwen2-VL-2B-Instruct" # processor used
-HF_DATASET = "./datasets/rendered_test"
-
 
 @dataclass
 class RewardArgs:
@@ -36,9 +36,10 @@ class RewardArgs:
 
 @dataclass
 class TrainingArgs:
-    sft_path: str = "/workspace-SR008.nfs2/users/zhemchuzhnikov/iterative_generation/train/work_dirs/qwen2vl_image2code_stls_v2_aug_updated/final_model"
+    sft_path: str = ""
     clip_cov: bool = False
     top_samples: int = 4
+    resume_ckpt_path: str = ""
 
 parser = TrlParser((GRPOConfig, RewardArgs, TrainingArgs))
 grpo, rargs, targs = parser.parse_args_and_config()
@@ -48,11 +49,13 @@ init_pool(rargs.pool_size)
 torch.manual_seed(SEED)
 torch.cuda.manual_seed_all(SEED)
 
-processor = AutoProcessor.from_pretrained(MODEL_ID, padding_side="left", use_fast=True, trust_remote_code=True)
-processor.image_processor.do_resize = False
-processor.image_processor.do_center_crop = False
-processor.image_processor.do_rescale = True
-processor.image_processor.do_normalize = True
+processor = AutoProcessor.from_pretrained(MODEL_ID, trust_remote_code=True,
+                                            #min_pixels=256*28*28,
+                                            #max_pixels=1280*28*28,
+                                            resized_width=14 * 17 * 2,
+                                            resized_height=14 * 17 * 4,
+                                            padding_side="left",)
+
 
 model = Qwen2VLForConditionalGeneration.from_pretrained(
     pretrained_model_name_or_path=targs.sft_path,
@@ -61,6 +64,13 @@ model = Qwen2VLForConditionalGeneration.from_pretrained(
     trust_remote_code=True, 
 )
 model.enable_input_require_grads() 
+model.gradient_checkpointing_enable()
+
+HF_DATASET = "/workspace-SR008.fs2/users/barannikov/cad_refine_rl/datasets/rendered_cadevolve_normalized_1_1"
+
+if "dp_f360" in grpo.output_dir :
+    print("Training on only DeepCad and F360, no MCB")
+    HF_DATASET = "/workspace-SR008.fs2/users/barannikov/cad_refine_rl/datasets/rendered_cadevolve_normalized_1_1_deepcadf360"
 
 hf_dataset = load_from_disk(HF_DATASET)
 
@@ -86,8 +96,8 @@ grpo.generation_kwargs = {
 
 # we override the steps_per_generation to generate all N samples at once per prompt and not be limited by batch size
 # because we custom repeat the samples 
-grpo.steps_per_generation = 1
-grpo.max_steps = grpo.num_train_epochs * len(hf_dataset) * grpo.num_iterations // (grpo.per_device_train_batch_size * int(os.environ["WORLD_SIZE"]))
+grpo.steps_per_generation = grpo.gradient_accumulation_steps
+grpo.max_steps = grpo.num_train_epochs * len(hf_dataset) * grpo.num_iterations // (grpo.gradient_accumulation_steps*grpo.per_device_train_batch_size * int(os.environ["WORLD_SIZE"]))
 print(f"Total training steps : {grpo.max_steps} ")
 # we train based on steps not epochs
 grpo.num_train_epochs = 0
@@ -103,8 +113,13 @@ trainer = TopSampleGRPOTrainer(
     optimizers=(optimizer, lr_scheduler),
 )
 
+if targs.resume_ckpt_path == "" or targs.resume_ckpt_path == "False":
+    resume_from_checkpoint = False
+else :
+    resume_from_checkpoint = targs.resume_ckpt_path
+    print(f"resuming from checkpoint {resume_from_checkpoint}")
 trainer.train(
-    resume_from_checkpoint=None
+    resume_from_checkpoint=resume_from_checkpoint
 )
 
 close_pool()

@@ -46,6 +46,8 @@ class TopSampleGRPOTrainer(GRPOTrainer):
         return adv_select_top_samples(self, inputs, num_generations, top_samples)
 
     def _generate_and_score_completions(self, inputs):
+        if getattr(self, "_cached_step", None) == self.state.global_step:
+            return self._cached_rollout
         device = self.accelerator.device
         mode = "train" if self.model.training else "eval"
         batch_size = self.args.per_device_train_batch_size if mode == "train" else self.args.per_device_eval_batch_size
@@ -185,7 +187,7 @@ class TopSampleGRPOTrainer(GRPOTrainer):
             # old_per_token_logps to None.
             # When using vLLM, we always compute old_per_token_logps for importance sampling, it was shown that the
             # distribution mismatch between vLLM and the training model can be large and harm the training.
-            generate_every = 1 * self.num_iterations  # generation frequency
+            generate_every = self.args.steps_per_generation * self.num_iterations  # generation frequency
             if self.args.gradient_accumulation_steps % generate_every != 0 or (
                 self.use_vllm and self.vllm_importance_sampling_correction
             ):
@@ -365,7 +367,7 @@ class TopSampleGRPOTrainer(GRPOTrainer):
             data_source=self.train_dataset,
             mini_repeat_count=1, # override trainer RepeatSampler to manually repeat
             batch_size=self.args.generation_batch_size // self.num_generations,
-            repeat_count=self.num_iterations * self.args.steps_per_generation,
+            repeat_count=self.num_iterations * 1,
             shuffle=self.shuffle_dataset,
             seed=self.args.seed,
         )
